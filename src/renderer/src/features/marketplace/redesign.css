@@ -3693,6 +3693,59 @@
 .mx-theme-bg-sub__full {
   grid-column: 1 / -1;
 }
+.mx-theme-inline-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 0.5px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  flex: none;
+}
+.mx-theme-color-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mx-theme-color-wheel {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+}
+.mx-theme-color-input {
+  width: 152px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+}
+.mx-theme-color-input:focus {
+  border-color: var(--control-on);
+}
+.mx-theme-color-input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.mx-theme-color-wheel:disabled,
+.mx-theme-color-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .mx-theme-css-disclosure {
   position: relative;
 }

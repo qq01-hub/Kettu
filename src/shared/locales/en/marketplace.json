@@ -2793,6 +2793,20 @@
         "title": "Code colors",
         "desc": "Overrides syntax highlighting for code blocks and file previews in {{mode}} mode."
       },
+      "inlineCode": {
+        "title": "Inline code colors",
+        "desc": "Overrides text and background colors for inline backtick code in {{mode}} mode.",
+        "custom": "Custom",
+        "textColor": "Text color",
+        "bgColor": "Background color",
+        "presets": {
+          "neutral": "Neutral",
+          "blue": "Blue",
+          "teal": "Teal",
+          "violet": "Violet",
+          "amber": "Warm orange"
+        }
+      },
       "themeIcons": {
         "title": "Allow theme app & menu bar icons",
         "desc": "This theme bundles icon assets; turn off to keep your choices from Settings › Appearance."

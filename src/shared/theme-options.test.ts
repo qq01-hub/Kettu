@@ -3,17 +3,26 @@ import { validateThemePackage, type ThemePackageFile } from './theme-package'
 import {
   applyThemeOptions,
   buildMergedThemePackage,
+  colorToPickerHex,
   countLegacyThemeTweaks,
   emptyThemeTweak,
   hasLegacyThemeTweaks,
+  INLINE_CODE_PRESETS,
+  isEmptyThemeTweak,
+  matchInlineCodePreset,
   mergeThemeWithTweak,
+  pruneEmptyThemeTweak,
   resolveEffectiveTheme,
   resolveThemeOptionValues,
+  setInlineCodeColors,
   stripLegacyThemeTweaks,
   validateThemeTweak,
   type ThemeTweak,
 } from './theme-tweaks'
 import {
+  compositeColor,
+  contrastRatio,
+  parseColor,
   parseThemeFile,
   resolveThemeBackgrounds,
   resolveThemeLocalizedText,
@@ -389,5 +398,94 @@ describe('declarative theme options protocol', () => {
     expect(stripped.sounds).toBeUndefined()
     expect(stripped.light?.colors).toBeUndefined()
     expect(stripped.dark).toBeUndefined()
+  })
+
+  it('preserves inline-code color overrides across legacy detection and cleanup', () => {
+    const tweak: ThemeTweak = {
+      version: 1,
+      light: {
+        colors: {
+          'bg-app': '#fafafa',
+          'code-inline': '#27272a',
+          'bg-code-inline': 'rgb(0 0 0 / 7%)',
+        },
+      },
+      dark: {
+        colors: {
+          'code-inline': '#d4d4d8',
+          'bg-code-inline': 'rgb(255 255 255 / 9%)',
+        },
+      },
+    }
+
+    expect(countLegacyThemeTweaks(tweak)).toBe(1)
+    expect(hasLegacyThemeTweaks(tweak)).toBe(true)
+
+    const stripped = stripLegacyThemeTweaks(tweak)
+    expect(countLegacyThemeTweaks(stripped)).toBe(0)
+    expect(hasLegacyThemeTweaks(stripped)).toBe(false)
+    expect(stripped.light?.colors).toEqual({
+      'code-inline': '#27272a',
+      'bg-code-inline': 'rgb(0 0 0 / 7%)',
+    })
+    expect(stripped.dark?.colors).toEqual({
+      'code-inline': '#d4d4d8',
+      'bg-code-inline': 'rgb(255 255 255 / 9%)',
+    })
+  })
+
+  it('matches, updates, resets, and validates inline-code color presets', () => {
+    const neutral = INLINE_CODE_PRESETS.find((item) => item.id === 'neutral')!
+    const tweak = emptyThemeTweak()
+
+    expect(matchInlineCodePreset(tweak.dark?.colors, 'dark')).toBe('inherit')
+
+    setInlineCodeColors(tweak, 'dark', neutral.dark)
+    expect(matchInlineCodePreset(tweak.dark?.colors, 'dark')).toBe('neutral')
+    expect(
+      matchInlineCodePreset(
+        { 'code-inline': ' #D4D4D8 ', 'bg-code-inline': 'RGB(255  255  255 / 9%)' },
+        'dark',
+      ),
+    ).toBe('neutral')
+
+    const validated = validateThemeTweak(JSON.stringify(tweak))
+    expect(validated.ok).toBe(true)
+
+    const merged = mergeThemeWithTweak(null, tweak)
+    expect(merged?.dark?.colors['code-inline']).toBe(neutral.dark.text)
+    expect(merged?.dark?.colors['bg-code-inline']).toBe(neutral.dark.bg)
+
+    setInlineCodeColors(tweak, 'dark', { text: '#e4e4e7' })
+    expect(matchInlineCodePreset(tweak.dark?.colors, 'dark')).toBe('custom')
+    expect(colorToPickerHex('rgb(255 255 255 / 9%)', '#111111')).toBe('#262626')
+    expect(colorToPickerHex('not-a-color')).toBe('#808080')
+
+    setInlineCodeColors(tweak, 'dark', null)
+    expect(isEmptyThemeTweak(pruneEmptyThemeTweak(tweak))).toBe(true)
+  })
+
+  it('keeps all inline-code presets parseable and WCAG AA legible', () => {
+    const lightSurface = parseColor('#f7f7f6')!
+    const darkSurface = parseColor('#1c1c1e')!
+
+    for (const preset of INLINE_CODE_PRESETS) {
+      const lightText = parseColor(preset.light.text)
+      const lightBg = parseColor(preset.light.bg)
+      const darkText = parseColor(preset.dark.text)
+      const darkBg = parseColor(preset.dark.bg)
+
+      expect(lightText).not.toBeNull()
+      expect(lightBg).not.toBeNull()
+      expect(darkText).not.toBeNull()
+      expect(darkBg).not.toBeNull()
+
+      expect(
+        contrastRatio(lightText!, compositeColor(lightBg!, lightSurface)),
+      ).toBeGreaterThanOrEqual(4.5)
+      expect(contrastRatio(darkText!, compositeColor(darkBg!, darkSurface))).toBeGreaterThanOrEqual(
+        4.5,
+      )
+    }
   })
 })

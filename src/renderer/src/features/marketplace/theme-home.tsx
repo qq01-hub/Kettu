@@ -1,6 +1,7 @@
 // Unified Theme Home page for built-in Kettu, Marketplace, file-installed, and plugin themes:
 // compact live preview, declarative theme options, minimal personal overrides (background, reading
-// font, code colors, conditional theme icons), Agent customization, export, and collapsible CSS.
+// font, code colors, inline code colors, conditional theme icons), Agent customization, export,
+// and collapsible CSS.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -26,14 +27,19 @@ import { readThemeMix } from '@shared/theme-mix'
 import { classifyThemeAsset } from '@shared/theme-package'
 import { CoalescedSaveQueue } from '@shared/theme-tweak-queue'
 import {
+  colorToPickerHex,
   computeDarkenOverlayFixes,
   countLegacyThemeTweaks,
   emptyThemeTweak,
   hasThemeTweaks,
+  INLINE_CODE_PRESETS,
+  matchInlineCodePreset,
   mergeThemeWithTweak,
   pruneEmptyThemeTweak,
   resolveThemeOptionValues,
+  setInlineCodeColors,
   stripLegacyThemeTweaks,
+  type InlineCodePresetId,
   type ThemeBackgroundPatch,
   type ThemeTweak,
   type ThemeTweakAssetCategory,
@@ -251,6 +257,15 @@ function ThemeHomeInner({
   const [cssLoaded, setCssLoaded] = useState(false)
   const [cssExpanded, setCssExpanded] = useState(() => storedRecord?.hasCss === true)
   const [bgRegion, setBgRegion] = useState<ThemeBackgroundRegion>('window')
+  const [inlineCustomScope, setInlineCustomScope] = useState<string | null>(null)
+  const [inlineTextDraftState, setInlineTextDraftState] = useState<{
+    scope: string
+    value: string
+  } | null>(null)
+  const [inlineBgDraftState, setInlineBgDraftState] = useState<{
+    scope: string
+    value: string
+  } | null>(null)
 
   const [saveError, setSaveError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -532,6 +547,9 @@ function ThemeHomeInner({
       setLocalDraft(null)
       setDraftCss('')
       setCssExpanded(false)
+      setInlineCustomScope(null)
+      setInlineTextDraftState(null)
+      setInlineBgDraftState(null)
       receiveThemes(nextState, { forceCssResync: true })
       toast(t('marketplace:themes.home.resetToast', { name: themeName }), undefined, {
         tone: 'success',
@@ -653,6 +671,52 @@ function ThemeHomeInner({
     !draftTweak[editMode]!.code!.startsWith('assets/')
       ? draftTweak[editMode]!.code!
       : '__inherit__'
+
+  const inlineScopeKey = `${id}:${editMode}`
+  const inlineCodeCustomOpen = inlineCustomScope === inlineScopeKey
+  const inlineTextDraft =
+    inlineTextDraftState?.scope === inlineScopeKey ? inlineTextDraftState.value : null
+  const inlineBgDraft =
+    inlineBgDraftState?.scope === inlineScopeKey ? inlineBgDraftState.value : null
+
+  const baseModeColors = useMemo(() => themeColors(baseTheme, editMode), [baseTheme, editMode])
+  const matchedInlineCodePreset = useMemo(
+    () => matchInlineCodePreset(draftTweak[editMode]?.colors, editMode),
+    [draftTweak, editMode],
+  )
+  const showInlineCodeCustom = inlineCodeCustomOpen || matchedInlineCodePreset === 'custom'
+  const activeInlineCodePill = inlineCodeCustomOpen ? 'custom' : matchedInlineCodePreset
+  const effectiveInlineText = effectiveModeColors['code-inline']
+  const effectiveInlineBg = effectiveModeColors['bg-code-inline']
+  const inlineTextPickerHex = colorToPickerHex(effectiveInlineText, effectiveModeColors['bg-app'])
+  const inlineBgPickerHex = colorToPickerHex(effectiveInlineBg, effectiveModeColors['bg-app'])
+  const inlineTextValue = inlineTextDraft ?? effectiveInlineText
+  const inlineBgValue = inlineBgDraft ?? effectiveInlineBg
+  const inlineTextInvalid = inlineTextDraft !== null && parseColor(inlineTextDraft) === null
+  const inlineBgInvalid = inlineBgDraft !== null && parseColor(inlineBgDraft) === null
+
+  const applyInlineCodePreset = (choice: 'inherit' | InlineCodePresetId) => {
+    setInlineCustomScope(null)
+    setInlineTextDraftState(null)
+    setInlineBgDraftState(null)
+    if (choice === 'inherit') {
+      commitTweak((next) => {
+        setInlineCodeColors(next, editMode, null)
+      }, true)
+      return
+    }
+    const preset = INLINE_CODE_PRESETS.find((item) => item.id === choice)
+    if (!preset) return
+    commitTweak((next) => {
+      setInlineCodeColors(next, editMode, preset[editMode])
+    }, true)
+  }
+
+  const updateInlineCodeToken = (field: 'text' | 'bg', value: string, immediate = false) => {
+    commitTweak((next) => {
+      setInlineCodeColors(next, editMode, field === 'text' ? { text: value } : { bg: value })
+    }, immediate)
+  }
 
   // Conditional theme app/tray icons opt-in: shown ONLY when the theme actually bundles icon files.
   const baseIcons = useMemo(
@@ -1314,7 +1378,170 @@ function ThemeHomeInner({
             </div>
           </div>
 
-          {/* 4. Conditional theme icons opt-in (only if theme bundles app/tray icons) */}
+          {/* 4. Inline code colors */}
+          <div className="mx-theme-set-row mx-theme-set-row--col">
+            <div className="mx-theme-set-row__text">
+              <b>{t('marketplace:themes.home.inlineCode.title')}</b>
+              <small>
+                {t('marketplace:themes.home.inlineCode.desc', {
+                  mode: t(`settings:appearance.colorMode.${editMode}`),
+                })}
+              </small>
+            </div>
+            <div
+              className="mx-theme-choice-pills"
+              role="radiogroup"
+              aria-label={t('marketplace:themes.home.inlineCode.title')}
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={activeInlineCodePill === 'inherit'}
+                disabled={safeModeActive}
+                className="mx-theme-choice-pill"
+                data-active={activeInlineCodePill === 'inherit' || undefined}
+                onClick={() => applyInlineCodePreset('inherit')}
+              >
+                <span
+                  className="mx-theme-inline-swatch"
+                  aria-hidden="true"
+                  style={{
+                    color: baseModeColors['code-inline'],
+                    backgroundColor: colorToPickerHex(
+                      baseModeColors['bg-code-inline'],
+                      baseModeColors['bg-app'],
+                    ),
+                  }}
+                >
+                  aa
+                </span>
+                <span>{t('marketplace:themes.tweaks.type.followTheme')}</span>
+              </button>
+              {INLINE_CODE_PRESETS.map((preset) => {
+                const selected = activeInlineCodePill === preset.id
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    disabled={safeModeActive}
+                    className="mx-theme-choice-pill"
+                    data-active={selected || undefined}
+                    onClick={() => applyInlineCodePreset(preset.id)}
+                  >
+                    <span
+                      className="mx-theme-inline-swatch"
+                      aria-hidden="true"
+                      style={{
+                        color: preset[editMode].text,
+                        backgroundColor: colorToPickerHex(
+                          preset[editMode].bg,
+                          baseModeColors['bg-app'],
+                        ),
+                      }}
+                    >
+                      aa
+                    </span>
+                    <span>{t(`marketplace:themes.home.inlineCode.presets.${preset.id}`)}</span>
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={activeInlineCodePill === 'custom'}
+                disabled={safeModeActive}
+                className="mx-theme-choice-pill"
+                data-active={activeInlineCodePill === 'custom' || undefined}
+                onClick={() => setInlineCustomScope(inlineScopeKey)}
+              >
+                <span>{t('marketplace:themes.home.inlineCode.custom')}</span>
+              </button>
+            </div>
+
+            {showInlineCodeCustom && (
+              <div className="mx-theme-bg-sub">
+                <div className="mx-theme-bg-sub__item">
+                  <span>{t('marketplace:themes.home.inlineCode.textColor')}</span>
+                  <div className="mx-theme-color-ctrl">
+                    <input
+                      type="color"
+                      className="mx-theme-color-wheel"
+                      value={inlineTextPickerHex}
+                      disabled={safeModeActive}
+                      aria-label={t('marketplace:themes.home.inlineCode.textColor')}
+                      onChange={(event) => {
+                        setInlineTextDraftState(null)
+                        updateInlineCodeToken('text', event.target.value, false)
+                      }}
+                    />
+                    <input
+                      type="text"
+                      className="mx-theme-color-input"
+                      value={inlineTextValue}
+                      placeholder={baseModeColors['code-inline']}
+                      spellCheck={false}
+                      disabled={safeModeActive}
+                      aria-label={t('marketplace:themes.home.inlineCode.textColor')}
+                      aria-invalid={inlineTextInvalid || undefined}
+                      onChange={(event) => {
+                        const raw = event.target.value
+                        setInlineTextDraftState({ scope: inlineScopeKey, value: raw })
+                        if (parseColor(raw)) updateInlineCodeToken('text', raw, false)
+                      }}
+                      onBlur={() => {
+                        if (inlineTextDraft !== null && parseColor(inlineTextDraft)) {
+                          updateInlineCodeToken('text', inlineTextDraft, true)
+                        }
+                        setInlineTextDraftState(null)
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="mx-theme-bg-sub__item">
+                  <span>{t('marketplace:themes.home.inlineCode.bgColor')}</span>
+                  <div className="mx-theme-color-ctrl">
+                    <input
+                      type="color"
+                      className="mx-theme-color-wheel"
+                      value={inlineBgPickerHex}
+                      disabled={safeModeActive}
+                      aria-label={t('marketplace:themes.home.inlineCode.bgColor')}
+                      onChange={(event) => {
+                        setInlineBgDraftState(null)
+                        updateInlineCodeToken('bg', event.target.value, false)
+                      }}
+                    />
+                    <input
+                      type="text"
+                      className="mx-theme-color-input"
+                      value={inlineBgValue}
+                      placeholder={baseModeColors['bg-code-inline']}
+                      spellCheck={false}
+                      disabled={safeModeActive}
+                      aria-label={t('marketplace:themes.home.inlineCode.bgColor')}
+                      aria-invalid={inlineBgInvalid || undefined}
+                      onChange={(event) => {
+                        const raw = event.target.value
+                        setInlineBgDraftState({ scope: inlineScopeKey, value: raw })
+                        if (parseColor(raw)) updateInlineCodeToken('bg', raw, false)
+                      }}
+                      onBlur={() => {
+                        if (inlineBgDraft !== null && parseColor(inlineBgDraft)) {
+                          updateInlineCodeToken('bg', inlineBgDraft, true)
+                        }
+                        setInlineBgDraftState(null)
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 5. Conditional theme icons opt-in (only if theme bundles app/tray icons) */}
           {themeHasDesktopIcons && (
             <div className="mx-theme-set-row">
               <div className="mx-theme-set-row__text">
