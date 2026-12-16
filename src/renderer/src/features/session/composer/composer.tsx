@@ -730,6 +730,7 @@ const ComposerMeters = memo(function ComposerMeters({
           limits={limits ?? []}
           holding={modelLimits}
           account={limitAgentAccount}
+          modelId={typeof limitModel?.value === 'string' ? limitModel.value : undefined}
           model={model}
           subagent={subagent}
         />

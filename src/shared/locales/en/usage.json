@@ -1,4 +1,15 @@
 {
+  "magpie": {
+    "name": "Magpie",
+    "description": "Detect configured gateways or use localhost:3425. Manage keys in Providers.",
+    "auto": "Auto",
+    "local": "Local",
+    "off": "Off",
+    "refresh": "Refresh quotas",
+    "offline": "Unable to read quotas",
+    "denied": "Check the provider key and quota permissions",
+    "empty": "No quotas found"
+  },
   "nav": {
     "usage": "Usage",
     "today": "Today: {{tokens}} tokens",

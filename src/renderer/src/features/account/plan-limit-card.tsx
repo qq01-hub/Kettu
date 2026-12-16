@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import type { PlanLimit } from '@shared/agent-host'
 import { resolvePlanCardFaceLayout } from '@shared/plan-limits'
 import { Icon } from '@renderer/components/affect/app-shell'
+import { ProviderMark } from '@renderer/components/providers/provider-mark'
 import { AgentMark, AgentTile } from '@renderer/components/agents/agent-mark'
 import { PlanRings } from '@renderer/components/plan-rings'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@renderer/components/ui/hover-card'
@@ -100,7 +101,11 @@ export function PlanLimitCardDetails({ card, holding }: { card: PlanCard; holdin
       <div className={cn('flex flex-col gap-0.5', hasLimits && 'mb-2.5')}>
         <div className="flex min-w-0 items-center justify-between gap-2">
           <span className="flex min-w-0 items-center gap-1.5">
-            <AgentTile agent={card.agentId} hostId={card.hostId} size={18} />
+            {card.key.startsWith('magpie:') ? (
+              <ProviderMark id="magpie" name="Magpie" size={18} />
+            ) : (
+              <AgentTile agent={card.agentId} hostId={card.hostId} size={18} />
+            )}
             <span className="min-w-0 truncate text-small font-semibold text-primary">
               {card.agentName}
             </span>
@@ -179,7 +184,11 @@ function CardFace({ card, fullWidth }: { card: PlanCard; fullWidth: boolean }) {
   return (
     <>
       <span className="flex h-4 min-w-0 shrink-0 items-center gap-1.25">
-        <AgentMark agent={card.agentId} hostId={card.hostId} size={14} />
+        {card.key.startsWith('magpie:') ? (
+          <ProviderMark id="magpie" name="Magpie" size={14} />
+        ) : (
+          <AgentMark agent={card.agentId} hostId={card.hostId} size={14} />
+        )}
         <span className="min-w-0 truncate text-small font-medium text-primary">{card.name}</span>
         {(headerResets || card.tier) && (
           <span className="ml-auto flex shrink-0 items-center gap-1.25">
@@ -286,10 +295,10 @@ function CardFace({ card, fullWidth }: { card: PlanCard; fullWidth: boolean }) {
           <span className="flex min-w-0 flex-1 flex-col gap-px">
             {card.windows.map((w) => {
               const parts = { kind: w.window, count: null, scope: w.model }
-              const name = windowLabel(parts)
+              const name = w.label ?? windowLabel(parts)
               // Model groups have windows of two lengths each, so their lines name the length and
               // the group; another model's line is named for the model alone.
-              const short = w.model && !groups ? w.model : windowShort(parts)
+              const short = w.label ?? (w.model && !groups ? w.model : windowShort(parts))
               return (
                 <span key={w.id} className="flex min-w-0 flex-col gap-px">
                   <span className="flex justify-between gap-1 text-caption leading-3.25 whitespace-nowrap">

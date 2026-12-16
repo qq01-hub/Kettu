@@ -95,6 +95,9 @@ import {
   tokens,
   windowLabel,
 } from '@renderer/lib/format'
+import { magpieForModel } from '@shared/magpie'
+import { useMagpieAccounts } from '@renderer/stores/magpie'
+import { harnessOf } from '@shared/thread'
 import { errorMessage, host, sessionHost } from '@renderer/lib/host'
 import { limitPercent, shownPercent, type LimitView } from '@renderer/lib/plan-limit'
 import { menuCollisionPadding } from '@renderer/lib/platform'
@@ -416,10 +419,11 @@ export function ContextButton({
   estimates,
   usage,
   context,
-  limits,
-  holding,
+  limits: nativeLimits,
+  holding: nativeHolding,
   account,
   model,
+  modelId,
   subagent,
 }: {
   sessionId: string
@@ -447,6 +451,8 @@ export function ContextButton({
   account: AgentAccount | null
   /** The model's name, for the card's chip. */
   model: string | null
+  /** The configured model ID keeps the gateway provider even when the chip omits it. */
+  modelId?: string
   /** A sub-agent's context: its agent counts the total but breaks down only the parent's. */
   subagent?: boolean
 }) {
@@ -459,7 +465,16 @@ export function ContextButton({
   const [reviewing, setReviewing] = useState<SessionMcpServer | null>(null)
   const now = useNow()
   // An account of another kind has no plan; an unknown one shows the limits the agent reports.
-  const subscribed = account ? account.kind === 'account' : limits.length > 0
+  const magpie = useMagpieAccounts()
+  const gateway =
+    sessionHost(sessionId) === null &&
+    harnessOf(agentId) === 'codex' &&
+    !nativeLimits.length &&
+    account?.kind !== 'account'
+  const extra = gateway ? magpieForModel(magpie, modelId ?? model).flatMap((a) => a.limits) : []
+  const limits = extra.length ? extra : nativeLimits
+  const holding = extra.length ? extra : nativeHolding
+  const subscribed = extra.length > 0 || (account ? account.kind === 'account' : limits.length > 0)
   const activeLimit = subscribed ? activeModelLimit(holding, now) : null
   const showContext = indicators.includes('context')
   const showQuota = indicators.includes('quota')

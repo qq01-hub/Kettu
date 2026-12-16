@@ -33,6 +33,8 @@ import {
   resolveShownSessionId,
   type ShownAgentTarget,
 } from '@renderer/lib/plan-ring-agent'
+import { magpieForModel } from '@shared/magpie'
+import { useMagpieAccounts } from '@renderer/stores/magpie'
 import { readJson, writeJson } from '@renderer/lib/storage'
 import { useNow } from '@renderer/lib/use-now'
 import { cn } from '@renderer/lib/utils'
@@ -61,6 +63,7 @@ import { closeAccountMenu } from './menu-close'
 import {
   balanceTotal,
   fullWidthCards,
+  cardWindows,
   planCards,
   popoverCards,
   resolvePlanRingCard,
@@ -309,14 +312,53 @@ function sameRingCardRef(a: RingCardRef | null, b: RingCardRef | null): boolean 
   return a.key === b.key && a.hostId === b.hostId && a.agentId === b.agentId && a.email === b.email
 }
 
+function usePlanCards(now: number, focusHost?: string | null) {
+  const cards = planCards(useAccountsWithLimits(focusHost), now)
+  const magpie = useMagpieAccounts()
+  const hosts = useWindowHosts()
+  if (hosts.includes(null)) {
+    for (const account of magpie) {
+      const windows = cardWindows(account.limits, now)
+      if (!windows.length) continue
+      cards.push({
+        key: 'magpie:' + account.id,
+        hostId: null,
+        hostIds: [null],
+        agentId: 'codex',
+        harnessId: 'codex',
+        agentName: 'Magpie',
+        name: account.name,
+        tier: null,
+        windows,
+        ringWindows: windows,
+        exhaustedSecondary: [],
+        limits: account.limits,
+        balances: [],
+        account: { kind: 'external', label: account.plan ?? account.provider, email: null },
+        resets: null,
+        hostScoped: false,
+      })
+    }
+  }
+  return cards
+}
+
 /** The current account's plan windows or balance, with a popover for all accounts. */
 export function PlanRing() {
   const { t } = useTranslation(['sidebar', 'composer', 'usage'])
   const now = useNow()
   const shownTarget = useShownPlanTarget()
-  const { hasAgent, key: shownKey, agent: shownAgent, model: activeModel } = shownTarget
+  const { hasAgent, key: nativeKey, agent: shownAgent, model: activeModel } = shownTarget
   const activeModelValue = typeof activeModel?.value === 'string' ? activeModel.value : null
-  const cards = planCards(useAccountsWithLimits(shownAgent ? shownAgent.hostId : undefined), now)
+  const cards = usePlanCards(now, shownAgent?.hostId)
+  const gatewayAccounts = useMagpieAccounts()
+  const gateway =
+    shownAgent?.hostId === null &&
+    shownAgent.agentId === 'codex' &&
+    !cards.some((c) => c.key === nativeKey)
+      ? magpieForModel(gatewayAccounts, activeModelValue)[0]
+      : undefined
+  const shownKey = gateway ? 'magpie:' + gateway.id : nativeKey
   const windowHost = useWindowHost()
   const hostName = useHostName()
   const view = useLimitView()
@@ -363,7 +405,11 @@ export function PlanRing() {
     shownKey !== null &&
     (card.key === shownKey || card.key.startsWith(`${shownKey}:`))
   const activeRingSummary =
-    card && matchesShownAgent && activeModel && card.harnessId !== 'opencode'
+    card &&
+    !card.key.startsWith('magpie:') &&
+    matchesShownAgent &&
+    activeModel &&
+    card.harnessId !== 'opencode'
       ? ringSummaryFor(card.harnessId, card.limits, card.windows, now, activeModel)
       : null
   const activeHolding =
@@ -406,7 +452,7 @@ export function PlanRing() {
       windows: windows
         .map((w) =>
           t(view === 'left' ? 'sidebar:account.ringWindowLeft' : 'sidebar:account.ringWindow', {
-            window: windowShort({ kind: w.window, count: null, scope: w.model }),
+            window: w.label ?? windowShort({ kind: w.window, count: null, scope: w.model }),
             percent: shownPercent(w.percent, view),
           }),
         )
@@ -492,7 +538,7 @@ const PLAN_CARD_SENSORS = [PointerSensor]
 /** Every account's plan cards on an inset panel, then Open Usage. */
 function PlanPopover({ currentKey, close }: { currentKey: string | null; close: () => void }) {
   const { t } = useTranslation('sidebar')
-  const cards = planCards(useAccountsWithLimits(), useNow())
+  const cards = usePlanCards(useNow())
   const current = cards.find((card) => card.key === currentKey) ?? null
   const [order, setOrder] = useState(readCardOrder)
   const [draggedCards, setDraggedCards] = useState<PlanCard[] | null>(null)

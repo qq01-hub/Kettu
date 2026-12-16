@@ -11291,6 +11291,22 @@ export class AgentHost {
         await this.agentProviders.handleProviderRemoved(providerId)
       },
       'providers.test': (input) => this.providers.test(input),
+      'providers.magpieQuotas': async (options) => {
+        const { readMagpie } = await import('./vendor-usage/magpie')
+        const nativeAgy = new Set(
+          agents.statuses().flatMap((agent) => {
+            const email = agent.account?.email?.trim().toLowerCase()
+            return agent.harnessId === 'antigravity' && agent.limits.length && email ? [email] : []
+          }),
+        )
+        return readMagpie(
+          this.providerLibrary,
+          options,
+          await agents.codexGatewayConfig(),
+          fetch,
+          nativeAgy,
+        )
+      },
       'providers.refreshBalance': ({ providerId }) => this.providers.refreshBalance(providerId),
       'providers.syncModels': ({ providerId }) => this.providers.syncModels(providerId),
       'providers.applyModelSync': (input) => this.providers.applyModelSync(input),

@@ -186,6 +186,80 @@ describe('renderer store async synchronization races', () => {
     vi.unstubAllGlobals()
   })
 
+  describe('Magpie quota synchronization', () => {
+    const notify = vi.fn()
+    beforeEach(() => {
+      notify.mockReset()
+      vi.doMock('@renderer/components/ui/toast', () => ({ toast: notify }))
+    })
+    afterEach(() => vi.doUnmock('@renderer/components/ui/toast'))
+    function reading(percent: number, reset: number | null = null) {
+      const state = percent >= 100 ? 'reached' : percent >= 80 ? 'warning' : 'ok'
+      return {
+        accounts: [
+          {
+            name: 'Account',
+            limits: [
+              {
+                window: 'magpie:one:Daily',
+                label: 'Daily',
+                state,
+                usedPercent: percent,
+                resetsAt: reset,
+              },
+            ],
+          },
+        ],
+        error: null,
+      }
+    }
+    it('rounds thresholds, survives failed reads and re-arms on reset', async () => {
+      const { refreshMagpie } = await import('./magpie')
+      hostMock
+        .mockResolvedValueOnce(reading(79))
+        .mockResolvedValueOnce(reading(80.432))
+        .mockResolvedValueOnce(reading(85))
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(reading(94))
+        .mockResolvedValueOnce({ accounts: [], error: 'offline' })
+        .mockResolvedValueOnce(reading(98))
+        .mockResolvedValueOnce(reading(100))
+        .mockResolvedValueOnce(reading(100))
+        .mockResolvedValueOnce(reading(81.78, Date.now() + 10000))
+      for (let i = 0; i < 10; i++) await refreshMagpie()
+      expect(notify.mock.calls).toEqual([
+        ['Account · Daily 80%'],
+        ['Account · Daily 100%'],
+        ['Account · Daily 82%'],
+      ])
+    })
+    it('ignores late reads across forced refreshes and mode changes', async () => {
+      const { refreshMagpie, setMagpieMode, useMagpie } = await import('./magpie')
+      const first = deferred<unknown>()
+      hostMock.mockReturnValueOnce(first.promise).mockResolvedValueOnce(reading(42))
+      const pending = refreshMagpie()
+      await refreshMagpie()
+      await refreshMagpie(true)
+      first.resolve(reading(100))
+      await pending
+      expect(hostMock).toHaveBeenCalledTimes(2)
+      expect(useMagpie.getState().accounts).toEqual(reading(42).accounts)
+      const local = deferred<unknown>()
+      hostMock.mockReturnValueOnce(local.promise)
+      setMagpieMode('local')
+      expect(hostMock).toHaveBeenLastCalledWith('providers.magpieQuotas', {
+        force: false,
+        local: true,
+      })
+      setMagpieMode('off')
+      local.resolve(reading(100))
+      await refreshMagpie(true)
+      expect(hostMock).toHaveBeenCalledTimes(3)
+      expect(useMagpie.getState()).toMatchObject({ accounts: [], loading: false, mode: 'off' })
+      expect(notify).not.toHaveBeenCalled()
+    })
+  })
+
   describe('files store autosave close race (#5991)', () => {
     it('awaits an in-flight autosave and keeps the buffer + prompts on failure instead of closing', async () => {
       const filesMod = await import('./files')

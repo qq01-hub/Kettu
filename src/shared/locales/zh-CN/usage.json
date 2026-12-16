@@ -1,4 +1,15 @@
 {
+  "magpie": {
+    "name": "Magpie",
+    "description": "自动识别已配置的网关，或使用本机 3425 端口，可在服务商设置中管理密钥",
+    "auto": "自动",
+    "local": "本机",
+    "off": "关闭",
+    "refresh": "刷新额度",
+    "offline": "无法读取额度",
+    "denied": "请检查服务商密钥与额度读取权限",
+    "empty": "未发现额度"
+  },
   "nav": {
     "usage": "用量",
     "today": "今日 {{tokens}} token",

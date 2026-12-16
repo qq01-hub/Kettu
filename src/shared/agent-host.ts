@@ -401,6 +401,16 @@ export interface AgentAccount {
   tier?: string
 }
 
+export interface MagpieQuota {
+  fromCodexGateway?: boolean
+  codexGateway?: boolean
+  id: string
+  provider: string
+  name: string
+  plan: string | null
+  limits: PlanLimit[]
+}
+
 export interface PlanLimit {
   window: 'five_hour' | 'seven_day' | 'seven_day_opus' | 'seven_day_sonnet' | (string & {})
   label: string // "5-hour", "Weekly", "Weekly · Opus"
@@ -4304,6 +4314,10 @@ export interface HostContract {
   'providers.clearKey': { params: { providerId: string }; result: ProviderEntry }
   'providers.remove': { params: { providerId: string }; result: void }
   'providers.test': { params: ProviderTestInput; result: ProviderTestResult }
+  'providers.magpieQuotas': {
+    params: { force: boolean; local: boolean }
+    result: { accounts: MagpieQuota[]; error: 'denied' | 'offline' | null }
+  }
   'providers.refreshBalance': {
     params: { providerId: string }
     result: ProviderBalanceReading | null
@@ -4995,6 +5009,7 @@ export const HOST_METHODS = [
   'providers.clearKey',
   'providers.remove',
   'providers.test',
+  'providers.magpieQuotas',
   'providers.refreshBalance',
   'providers.syncModels',
   'providers.applyModelSync',

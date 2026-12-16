@@ -6,6 +6,8 @@ import {
   InformationCircleIcon,
 } from '@hugeicons/core-free-icons'
 import { useTranslation } from 'react-i18next'
+import { refreshMagpie, useMagpie, useMagpieAccounts } from '@renderer/stores/magpie'
+import { Button } from '@renderer/components/ui/button'
 import type { ProviderBalance } from '@shared/agent-host'
 import {
   associatedProfilesSummary,
@@ -17,6 +19,7 @@ import {
 } from '@shared/plan-accounts'
 import type { AgentId } from '@shared/thread'
 import { Icon } from '@renderer/components/affect/app-shell'
+import { ProviderMark } from '@renderer/components/providers/provider-mark'
 import { AgentMark } from '@renderer/components/agents/agent-mark'
 import { LimitViewSwitch } from '@renderer/components/plan-limit-view'
 import { PlanRings } from '@renderer/components/plan-rings'
@@ -59,6 +62,7 @@ import {
 } from '@renderer/stores/usage'
 import { useHostName } from '@renderer/stores/window-host'
 import {
+  cardRings,
   PLAN_CARD_DETAIL_WINDOW_LIMIT,
   planCardResetPlan,
   planColumns,
@@ -73,6 +77,14 @@ import {
 } from './plan-cards'
 import { SpendResetDialog } from './spend-reset'
 import { wholePercent } from './text'
+
+function UsageMark({ card, size, mono }: { card: UsageCard; size: number; mono?: boolean }) {
+  return card.key.startsWith('magpie:') ? (
+    <ProviderMark id="magpie" name="Magpie" size={size} />
+  ) : (
+    <AgentMark agent={card.agentId} hostId={card.hostId} size={size} mono={mono} />
+  )
+}
 
 const RINGS = 80
 /** A reading this old says on its card how long ago it was taken. */
@@ -168,7 +180,38 @@ function HostPlanLimits({ used }: { used: Readonly<Record<string, readonly Agent
       )
     }
   }, [requested.entries])
-  const { cards, unreported, limitsOff } = usageCards(shownHosts, readings, used, reads, now)
+  const {
+    cards,
+    unreported: unsupported,
+    limitsOff,
+  } = usageCards(shownHosts, readings, used, reads, now)
+  const magpie = useMagpieAccounts()
+  const loadingMagpie = useMagpie((s) => s.loading)
+  const localHost = shownHosts.find((h) => h.hostId === null)
+  const unreported = magpie.some((a) => a.codexGateway)
+    ? unsupported.filter((agent) => agent.id !== 'codex' || !localHost?.agents.includes(agent))
+    : unsupported
+  if (localHost) {
+    for (const account of magpie) {
+      const rings = cardRings(account.limits, now)
+      cards.push({
+        key: 'magpie:' + account.id,
+        agentId: 'codex',
+        harnessId: 'codex',
+        hostId: null,
+        name: account.name,
+        email: null,
+        plan: account.plan,
+        tier: null,
+        rings,
+        state: rings.length ? 'ready' : 'notYet',
+        readAt: account.limits[0]?.observedAt ?? null,
+        places: [],
+        resets: null,
+        showHostLabel: false,
+      })
+    }
+  }
   // 停留 Usage 页期间若任意卡片的重置窗口到期，立即按窗口签名去重触发补刷。
   const expiredRef = useRef<Map<string, string>>(new Map())
   const expiredTokens = cards
@@ -265,6 +308,19 @@ function HostPlanLimits({ used }: { used: Readonly<Record<string, readonly Agent
               <span className="k-u-key__text">{note}</span>
             </span>
           )}
+          {localHost && magpie.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={loadingMagpie}
+              onClick={() => void refreshMagpie(true)}
+              aria-label={t('magpie.refresh')}
+              title={t('magpie.refresh')}
+            >
+              <Icon icon={ArrowReloadHorizontalIcon} size={14} />
+              {t('magpie.name')}
+            </Button>
+          )}
           {cards.length > 0 && <LimitViewSwitch />}
         </span>
       </header>
@@ -359,7 +415,7 @@ function ResetsAhead({ resets, now }: { resets: ReturnType<typeof resetsAhead>; 
                   </b>
                   {host ? (
                     <span aria-hidden className="k-u-resets__who k-u-resets__who--stacked">
-                      <AgentMark agent={card.agentId} hostId={card.hostId} size={13} />
+                      <UsageMark card={card} size={13} />
                       <span className="k-u-resets__stack">
                         <span>{`${card.name} · ${window}`}</span>
                         <span className="k-u-resets__sub">{host}</span>
@@ -367,7 +423,7 @@ function ResetsAhead({ resets, now }: { resets: ReturnType<typeof resetsAhead>; 
                     </span>
                   ) : (
                     <span aria-hidden className="k-u-resets__who">
-                      <AgentMark agent={card.agentId} hostId={card.hostId} size={13} />
+                      <UsageMark card={card} size={13} />
                       <span>{`${card.name} · ${window}`}</span>
                     </span>
                   )}
@@ -481,7 +537,7 @@ function PlanCard({ card, named, now }: { card: UsageCard; named: boolean; now: 
     <>
       <div className="k-u-plan__head">
         <header>
-          <AgentMark agent={card.agentId} hostId={card.hostId} size={16} mono={!installed} />
+          <UsageMark card={card} size={16} mono={!installed} />
           <b>{card.name}</b>
           {!named && age}
           {failed ? (

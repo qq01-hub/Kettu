@@ -228,6 +228,7 @@ import {
   SidebarEnd,
   SyncLogs,
   TokenUnitChoice,
+  MagpieSource,
   UsageIndicatorsChoice,
 } from './usage-section'
 import { BrowserNameField, ForgetHost, OtherWebHosts, WebHostRow } from './web-host-section'
@@ -995,6 +996,13 @@ export function useUsageSection(): SectionDef {
       render: () => <FromComputer />,
     },
   ]
+  if (hostId === null)
+    rows.push({
+      id: 'magpie',
+      setting: 'usage.magpie',
+      group: sources,
+      render: () => <MagpieSource />,
+    })
   if (fromComputer) {
     const logGroup = group('logs', t('settings.groups.logs'), {
       count: logIds.length,

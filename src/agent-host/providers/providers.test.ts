@@ -1,3 +1,4 @@
+import { magpieOrigin, magpieAccounts, readMagpie } from '../vendor-usage/magpie'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -19,6 +20,152 @@ import {
   validateProviderRefreshModels,
   validateProviderUpdate,
 } from './validate'
+
+describe('Magpie quota trust boundary', () => {
+  it('does not probe another loopback alias anonymously or transfer a credential', async () => {
+    const entries = ['localhost', '127.0.0.1'].map((id) => ({
+      id,
+      endpoints: { chat: 'http://' + id + ':3425/v1' },
+    }))
+    const library = {
+      list: () => entries as ReturnType<ProviderLibrary['list']>,
+      getSecretKey: (id: string) => (id === 'localhost' ? 'saved' : null),
+    }
+    const calls: unknown[] = []
+    await readMagpie(library, { local: true, force: false }, {}, async (url, init) => {
+      calls.push([url, init?.headers])
+      return Response.json({ data: [] })
+    })
+    expect(calls).toEqual([
+      ['http://localhost:3425/v1/magpie/quotas?kept=1', { Authorization: 'Bearer saved' }],
+    ])
+  })
+  it.each(['localhost', '[::1]', '127.0.0.1'])(
+    'respects credentials and profiles on %s',
+    async (hostname) => {
+      const address = 'http://' + hostname + ':3425/v1'
+      const active = { base_url: address, env_key: 'PRIVATE_KEY' }
+      const config = {
+        profile: 'work',
+        profiles: { work: { model_provider: 'magpie' } },
+        model_provider: 'other',
+        model_providers: { magpie: active },
+      }
+      const options = { local: true, force: false }
+      const calls: unknown[] = []
+      const request: typeof fetch = async (url, init) => {
+        calls.push([url, init?.headers])
+        return Response.json({
+          data: ['qoder', 'agy', 'codex'].map((provider) => ({
+            provider,
+            windows: [{ name: 'Weekly', used: 50 }],
+          })),
+        })
+      }
+      const empty = { list: () => [], getSecretKey: () => null }
+      expect(await readMagpie(empty, options, config, request)).toEqual({
+        accounts: [],
+        error: 'denied',
+      })
+      expect(calls).toHaveLength(0)
+      const entry = {
+        id: 'local',
+        presetId: 'magpie',
+        endpoints: { responses: address, chat: 'http://localhost:4425/v1' },
+      }
+      const library = {
+        list: () => [entry as ReturnType<ProviderLibrary['list']>[number]],
+        getSecretKey: () => ' saved ',
+      }
+      const result = await readMagpie(library, options, config, request)
+      expect(result.error).toBeNull()
+      expect(result.accounts.filter((a) => a.codexGateway).map((a) => a.provider)).toEqual([
+        'codex',
+      ])
+      expect(result.accounts.every((a) => a.fromCodexGateway)).toBe(true)
+      const endpoint = address + '/magpie/quotas?kept=1'
+      expect(calls).toEqual([[endpoint, { Authorization: 'Bearer saved' }]])
+      calls.length = 0
+      Object.assign(active, { experimental_bearer_token: ' inline ' })
+      await readMagpie(library, options, config, request)
+      expect(calls).toEqual(
+        ['saved', 'inline'].map((key) => [endpoint, { Authorization: 'Bearer ' + key }]),
+      )
+      calls.length = 0
+      Object.assign(active, { requires_openai_auth: true })
+      await readMagpie(empty, options, config, request)
+      await readMagpie(empty, { ...options, local: false }, config, request)
+      expect(calls).toHaveLength(0)
+      entry.endpoints = { responses: ' ', chat: address }
+      await readMagpie(library, options, {}, request)
+      expect(calls).toEqual([[endpoint, { Authorization: 'Bearer saved' }]])
+    },
+  )
+
+  it('keeps the configured credential on its origin and never retries anonymously', async () => {
+    const library = { list: () => [], getSecretKey: () => null }
+    const config = {
+      model_provider: 'magpie',
+      model_providers: {
+        magpie: { base_url: 'http://127.0.0.1:3425/v1', experimental_bearer_token: 'fixture' },
+      },
+    }
+    const calls: unknown[] = []
+    for (const force of [false, true]) {
+      const result = await readMagpie(
+        library,
+        { force, local: false },
+        config,
+        async (url, init) => {
+          calls.push([url, init?.headers, init?.redirect])
+          return new Response(null, { status: 403 })
+        },
+      )
+      expect(result).toEqual({ accounts: [], error: 'denied' })
+    }
+    expect(calls).toEqual(
+      ['?kept=1', ''].map((query) => [
+        'http://127.0.0.1:3425/v1/magpie/quotas' + query,
+        { Authorization: 'Bearer fixture' },
+        'error',
+      ]),
+    )
+  })
+  it('restricts discovery and rejects insecure remote or credential-bearing URLs', () => {
+    expect(magpieOrigin('http://127.0.0.1:3425/v1', false)).toBe('http://127.0.0.1:3425')
+    expect(magpieOrigin('http://localhost:4425/v1', true)).toBe('http://localhost:4425')
+    for (const address of [
+      'http://example.test',
+      'https://user:secret@example.test',
+      'https://example.test/?key=hidden',
+      'file:///v1',
+    ])
+      expect(magpieOrigin(address, true)).toBeNull()
+    expect(magpieOrigin('https://example.test', false)).toBeNull()
+  })
+  it('keeps identity and routing metadata out of quota snapshots', () => {
+    const row = {
+      provider: 'codex',
+      user: 'private@example.test',
+      name: 'private',
+      windows: [
+        { name: '5 hours', used: 80, holds: { tokens: 123 } },
+        { name: 'Weekly', remaining: 0 },
+      ],
+    }
+    const result = magpieAccounts(
+      { data: [row, row, { ...row, user: 'second' }, { ...row, provider: 'qoder' }] },
+      'local',
+    )
+    expect(result).toHaveLength(3)
+    expect(result[0]?.limits.map((l) => l.usedPercent)).toEqual([80, 100])
+    expect(JSON.stringify(result)).not.toMatch(/private|holds|tokens/)
+    const agy = { ...row, provider: 'agy' }
+    expect(
+      magpieAccounts({ data: [agy, { ...agy, user: 'other' }] }, 'local', new Set([row.user])),
+    ).toHaveLength(1)
+  })
+})
 
 const tempDirs: string[] = []
 

@@ -7168,6 +7168,10 @@ export function createValidators(platform: Platform): Validators {
       providerId: validateProviderId(fields(params).providerId),
     }),
     'providers.test': validateProviderTest,
+    'providers.magpieQuotas': (params) => ({
+      force: fields(params).force === true,
+      local: fields(params).local === true,
+    }),
     'providers.refreshBalance': (params) => ({
       providerId: validateProviderId(fields(params).providerId),
     }),

@@ -2956,6 +2956,16 @@ const ENTRIES = {
       choices(['today', 'cost', 'limit', 'off'], (end) => `usage:settings.sidebar.${end}`),
     ),
   },
+  'usage.magpie': {
+    section: 'usage',
+    row: 'magpie',
+    group: 'usage:settings.groups.sources',
+    name: 'usage:magpie.name',
+    description: 'usage:magpie.description',
+    keywords: 'usage:magpie.name',
+    part: 'desktop',
+    kind: 'list',
+  },
   'usage.indicators': {
     section: 'usage',
     row: 'indicators',

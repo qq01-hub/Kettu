@@ -87,13 +87,7 @@ function nonEmptyString(value: unknown): string | null {
   return trimmed === '' ? null : trimmed
 }
 
-/**
- * Resolves a non-OpenAI gateway account directly from Codex's parsed `config.toml` when the
- * active provider does not require OpenAI auth (explicit `requires_openai_auth = false` on the
- * active `[model_providers.<key>]` section, a custom provider section with a `base_url` that does
- * not set `requires_openai_auth = true`, or a built-in local provider such as `ollama`).
- */
-export function configuredCodexAccount(config: Record<string, unknown>): AgentAccount | null {
+export function activeCodexProvider(config: Record<string, unknown>) {
   const profileName = nonEmptyString(config.profile)
   const profiles = isObject(config.profiles) ? config.profiles : null
   const activeProfile =
@@ -105,7 +99,12 @@ export function configuredCodexAccount(config: Record<string, unknown>): AgentAc
     'openai'
   const providers = isObject(config.model_providers) ? config.model_providers : null
   const providerEntry = providers && isObject(providers[provider]) ? providers[provider] : null
+  return { provider, providerEntry }
+}
 
+/** Resolve gateway sign-in without starting the Codex app server. */
+export function configuredCodexAccount(config: Record<string, unknown>): AgentAccount | null {
+  const { provider, providerEntry } = activeCodexProvider(config)
   if (providerEntry?.requires_openai_auth === true) return null
   if (providerEntry?.requires_openai_auth === false) {
     return { kind: 'gateway', label: t('codex.account.gateway'), email: null }

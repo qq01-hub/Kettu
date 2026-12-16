@@ -76,6 +76,7 @@ export interface CardWindow {
   /** The ring's key: its window, or a per-model window's own id, such as `seven_day_fable`. */
   id: string
   window: RingWindow
+  label?: string
   /**
    * The one model or model group a window counts, such as "Fable"; null for the plan's own
    * windows.
@@ -120,13 +121,14 @@ export interface PlanCard {
   hostScoped: boolean
 }
 
-function cardWindows(limits: readonly PlanLimit[], now: number): CardWindow[] {
+export function cardWindows(limits: readonly PlanLimit[], now: number): CardWindow[] {
   const rings: CardWindow[] = []
   for (const limit of limits) {
     const scoped = /^(seven_day|five_hour)_/.exec(limit.window)?.[1] as RingWindow | undefined
-    const window = scoped ?? RING_OF[limit.window]
+    const magpie = limit.window.startsWith('magpie:')
+    const window = magpie ? 'usage' : (scoped ?? RING_OF[limit.window])
     if (!window || limit.usedPercent === null) continue
-    const id = scoped ? limit.window : window
+    const id = scoped || magpie ? limit.window : window
     if (rings.some((ring) => ring.id === id)) continue
     const stale = limit.resetsAt !== null && limit.resetsAt <= now
     const model = scoped
@@ -138,6 +140,7 @@ function cardWindows(limits: readonly PlanLimit[], now: number): CardWindow[] {
       id,
       window,
       model,
+      ...(magpie ? { label: limit.label } : {}),
       percent: stale ? 0 : Math.round(limit.usedPercent),
       level: stale ? 'ok' : limitLevel(limit),
       ...(limit.amount ? { amount: limit.amount } : {}),
@@ -416,9 +419,11 @@ export function ringCard(
 
   const keptByKey = currentCard(displayable, kept.key)
   if (keptByKey) return keptByKey
+  if (kept.key.startsWith('magpie:')) return null
 
   let enriched: PlanCard | null = null
   for (const card of displayable) {
+    if (card.key.startsWith('magpie:')) continue
     if (card.agentId !== kept.agentId || !card.hostIds.includes(kept.hostId)) continue
     const email = normalizedEmail(card.account)
     if (kept.email !== null && email !== null && email !== kept.email) continue

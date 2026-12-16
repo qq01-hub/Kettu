@@ -1,3 +1,4 @@
+import { useMagpie, useMagpieAccounts, refreshMagpie, setMagpieMode } from '@renderer/stores/magpie'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useShallow } from 'zustand/react/shallow'
@@ -62,6 +63,36 @@ export function FromComputer() {
 }
 
 /** Sync now at the end of the Logs label, with the running scan's progress before it. */
+export function MagpieSource() {
+  const { t } = useTranslation('usage')
+  const accounts = useMagpieAccounts()
+  const { mode, loading, error } = useMagpie()
+  return (
+    <>
+      {mode !== 'off' && (
+        <>
+          <ControlError error={error ? t(`magpie.${error}`) : null} />
+          {!loading && !error && !accounts.length && (
+            <span className="k-muted">{t('magpie.empty')}</span>
+          )}
+          <SetButton loading={loading} onClick={() => void refreshMagpie(true)}>
+            {t('magpie.refresh')}
+          </SetButton>
+        </>
+      )}
+      <Segmented
+        label={t('magpie.name')}
+        value={mode}
+        options={(['auto', 'local', 'off'] as const).map((value) => ({
+          value,
+          label: t(`magpie.${value}`),
+        }))}
+        onChange={setMagpieMode}
+      />
+    </>
+  )
+}
+
 export function SyncLogs() {
   const { useUsageStore, request } = useHostScope()
   const { t } = useTranslation('usage')

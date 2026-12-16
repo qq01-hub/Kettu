@@ -5704,6 +5704,22 @@ export class AgentManager {
     return configured
   }
 
+  async codexGatewayConfig(): Promise<Record<string, unknown>> {
+    if (!this.has('codex') || this.isDisabled('codex')) return {}
+    return this.loadCodexConfig(this.slot('codex'))
+  }
+
+  private loadCodexConfig(slot: Slot) {
+    const env = this.startEnv(slot)
+    const home = this.openCodeHome(env)
+    const chosen = this.chosenFolder(slot)
+    const p = this.deps.platform === 'win32' ? path.win32 : path.posix
+    const codexHome = chosen
+      ? p.resolve(home, chosen)
+      : resolveCodexHome(env, this.deps.platform, home)
+    return readCodexConfig(p.join(codexHome, 'config.toml'))
+  }
+
   /**
    * Re-evaluates a Codex slot's account from its effective `config.toml` (e.g. a custom provider
    * section with `requires_openai_auth = false`) without spawning `codex app-server`.
@@ -5715,14 +5731,7 @@ export class AgentManager {
     if (slot.def.id !== 'codex') return null
     if (slot.h.detection !== null && slot.h.detection.state !== 'available') return null
     if (this.deps.settings().agents.codex?.uninstalled === true) return null
-    const env = this.startEnv(slot)
-    const home = this.openCodeHome(env)
-    const chosen = this.chosenFolder(slot)
-    const p = this.deps.platform === 'win32' ? path.win32 : path.posix
-    const codexHome = chosen
-      ? p.resolve(home, chosen)
-      : resolveCodexHome(env, this.deps.platform, home)
-    const config = await readCodexConfig(p.join(codexHome, 'config.toml'))
+    const config = await this.loadCodexConfig(slot)
     const configured = configuredCodexAccount(config)
     if (!configured) {
       if (options?.clearWhenRemoved && slot.account?.kind === 'gateway') {
