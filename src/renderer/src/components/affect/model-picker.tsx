@@ -54,6 +54,8 @@ export type PickerModel = {
   pricePerM?: number;
   /** Kettu: the heading More models shows the model under, such as its provider */
   group?: string;
+  /** Kettu: compact secondary line shown under the name inside More models (e.g. upstream model id when names collide) */
+  flySubtitle?: string;
   /** Kettu: disables picking this row while still allowing hover to show its footer caption */
   disabled?: boolean;
   /** Kettu: omit the "Varies" placeholder when this model has no speed/quality/cost rating */
@@ -1509,9 +1511,11 @@ export function ModelPicker({
 
   /* ---------- What the last row says ---------- */
 
+  const flyRow = flyOpen && flyPointing ? shownMore[flyActive] : undefined;
+  const captionRow = flyRow ?? lit;
   const factor = (isThinking ? THINK_FACTOR[effortNow] : 1) ?? 1;
-  const litLatency = finite(lit?.latencyMs);
-  const litPrice = finite(lit?.pricePerM);
+  const litLatency = finite(captionRow?.latencyMs);
+  const litPrice = finite(captionRow?.pricePerM);
   const latency = (litLatency ?? 0) * factor;
   const price = litPrice ?? 0;
   const rolled = useRolling({ latency, price }, 560);
@@ -1563,14 +1567,14 @@ export function ModelPicker({
     caption = isSearching ? "Looks things up on the web when it helps" : "Answers from what it already knows";
     captionKey = `search-${isSearching}`;
     spoken = caption as string;
-  } else if (idleCaption && !pointing) {
+  } else if (idleCaption && !pointing && !flyRow) {
     caption = idleCaption;
     captionKey = `idle-${idleCaption}`;
     spoken = idleCaption;
   } else if (!hasStats) {
-    caption = lit?.caption ?? lit?.description ?? lit?.name ?? "";
-    captionKey = `plain-${lit?.id}`;
-    spoken = `${lit?.name ?? ""}: ${caption as string}`;
+    caption = captionRow?.caption ?? captionRow?.description ?? captionRow?.name ?? "";
+    captionKey = `plain-${captionRow?.id}`;
+    spoken = `${captionRow?.name ?? ""}: ${caption as string}`;
   } else {
     const parts: ReactNode[] = [];
     const words: string[] = [];
@@ -1585,7 +1589,7 @@ export function ModelPicker({
     caption = parts.flatMap((p, i) => (i ? [<span key={`d${i}`} className="ui-mdpc__dot"> · </span>, p] : [p]));
     // One key for every model with numbers – the numbers roll instead of the line swapping
     captionKey = "stats";
-    spoken = `${lit.name}: ${words.join(", ")}`;
+    spoken = `${captionRow?.name ?? ""}: ${words.join(", ")}`;
   }
 
   // Ids by position – a model id may hold spaces or slashes, which an element id can't
@@ -1758,24 +1762,19 @@ export function ModelPicker({
           className="ui-mdpc__card"
           data-enter={cardEnter && !reduced() ? cardEnter : undefined}
         >
-          {(() => {
-            const flyRow = flyOpen && flyPointing ? shownMore[flyActive] : undefined;
-            return (
-            <div className="ui-mdpc__head">
-              {typeof head === "function"
-                ? head(flyRow ?? lit, !!flyRow || pointing, anyRated)
-                : (head ?? <span>{labels.model}</span>)}
-              {/* Kettu: no model rated, no columns – and no "Varies" on every row */}
-              {!head && anyRated && (
-                <span className="ui-mdpc__cols">
-                  {STRENGTHS.map((s) => (
-                    <span key={s.key}>{labels[s.key]}</span>
-                  ))}
-                </span>
-              )}
-            </div>
-            );
-          })()}
+          <div className="ui-mdpc__head">
+            {typeof head === "function"
+              ? head(captionRow, !!flyRow || pointing, anyRated)
+              : (head ?? <span>{labels.model}</span>)}
+            {/* Kettu: no model rated, no columns – and no "Varies" on every row */}
+            {!head && anyRated && (
+              <span className="ui-mdpc__cols">
+                {STRENGTHS.map((s) => (
+                  <span key={s.key}>{labels[s.key]}</span>
+                ))}
+              </span>
+            )}
+          </div>
 
           {cardBody ? (
             cardBody
@@ -2127,6 +2126,14 @@ export function ModelPicker({
                     data-fly-index={i}
                     data-disabled={m.disabled ? "true" : undefined}
                     data-active={flyPointing && i === flyActive ? "" : undefined}
+                    data-has-sub={m.flySubtitle ? "" : undefined}
+                    title={
+                      m.description
+                        ? `${m.name} · ${m.description}`
+                        : m.flySubtitle
+                          ? `${m.name} · ${m.flySubtitle}`
+                          : m.name
+                    }
                     onPointerEnter={() => {
                       setFlyActive(i);
                       setFlyPointing(true);
@@ -2134,9 +2141,20 @@ export function ModelPicker({
                     onClick={() => pickModel(m)}
                   >
                     <Glyph model={m} />
-                    <span className="ui-mdpc__title-name" dir="auto" title={m.name}>
-                      {m.name}
-                    </span>
+                    {m.flySubtitle ? (
+                      <span className="ui-mdpc__fly-text">
+                        <span className="ui-mdpc__title-name" dir="auto">
+                          {m.name}
+                        </span>
+                        <span className="ui-mdpc__fly-sub" dir="auto">
+                          {m.flySubtitle}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="ui-mdpc__title-name" dir="auto">
+                        {m.name}
+                      </span>
+                    )}
                     {m.id === chosen?.id && <CheckIcon />}
                   </div>
                 </Fragment>
@@ -2424,8 +2442,11 @@ const css = /* css */ `
 .ui-mdpc__fly[data-side="left"] { left: auto; right: calc(100% + 6px); animation-name: ui-mdpc-fly-in-left; }
 .ui-mdpc__fly-list { display: grid; max-height: 240px; margin-top: 4px; overflow-y: auto; overscroll-behavior: contain; }
 .ui-mdpc__fly-row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 8px; border-radius: 6px; font-weight: 500; color: var(--ui-mdpc-strong); cursor: pointer; }
+.ui-mdpc__fly-row[data-has-sub] { padding: 4px 8px; }
 .ui-mdpc__fly-row[data-active] { background: var(--ui-mdpc-fill); }
 .ui-mdpc__fly-row .ui-mdpc__title-name { flex: 1; }
+.ui-mdpc__fly-text { display: grid; flex: 1; min-width: 0; }
+.ui-mdpc__fly-sub { min-width: 0; overflow: hidden; font-size: 11px; font-weight: 400; line-height: 14px; color: var(--ui-mdpc-text); white-space: nowrap; text-overflow: ellipsis; }
 .ui-mdpc__fly-note { margin: 4px -4px -4px; padding: 6px 12px 8px; border-top: 0.5px solid var(--ui-mdpc-line); font-size: 12px; line-height: 16px; color: var(--ui-mdpc-muted); }
 @keyframes ui-mdpc-fly-in { from { opacity: 0; transform: translateX(-4px) scale(0.98); } }
 @keyframes ui-mdpc-fly-in-left { from { opacity: 0; transform: translateX(4px) scale(0.98); } }

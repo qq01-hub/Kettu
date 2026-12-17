@@ -58,6 +58,14 @@ import {
 } from '@shared/agent-providers'
 import type { ModelProvider, ProviderProtocol } from '@shared/providers'
 import {
+  disambiguateProviderLabels,
+  groupModelsByNamespace,
+  hasMultipleModelNamespaces,
+  providerModelNamespace,
+  resolveMoreModelDisambiguation,
+  type MoreModelRowMeta,
+} from '@shared/provider-model-display'
+import {
   booleanConfigValue,
   type AgentId,
   type ConfigOption,
@@ -1196,8 +1204,17 @@ export const AgentModelPicker = memo(function AgentModelPicker({
       return { direct: basePicker.models, more: basePicker.more, sources: new Map() }
     }
     const allRows: PickerModel[] = []
-    // Where each row's model comes from: told in the card head, not by headings in the list.
+    const rowMetas: MoreModelRowMeta[] = []
+    // Where each row's model comes from: told in the card head, and grouped in More models when
+    // models come from multiple sources or upstream namespaces (e.g. Magpie gateways).
     const sources = new Map<string, RowSource>()
+    const providerLabels = disambiguateProviderLabels(
+      boundProviders.map(({ provider }) => ({
+        id: provider.id,
+        name: provider.name,
+        host: hostOfEndpoints(provider.endpoints),
+      })),
+    )
     const turnsApply = !isBotMode && viewingCurrent && hasTurns
     // Exclude Kettu-managed `kettu_*` providers (including stale persisted option caches) from
     // the native/official group so they never duplicate the Kettu Model Providers section below.
@@ -1249,6 +1266,13 @@ export const AgentModelPicker = memo(function AgentModelPicker({
           hideUnratedLabel: true,
           caption,
         })
+        rowMetas.push({
+          id: m.id,
+          name: m.name,
+          rawModelId: basePicker.byValue.get(m.id)?.choice.modelId ?? m.id,
+          sourceLabel: officialGroup,
+          namespace: '',
+        })
         sources.set(m.id, officialSource)
       }
     }
@@ -1256,6 +1280,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     const seenProviderIds = new Set<string>()
     for (const { provider, protocol, mainModel } of boundProviders) {
       seenProviderIds.add(provider.id)
+      const providerLabel = providerLabels.get(provider.id) ?? provider.name
       const isUnreachable = isProviderUnreachable(provider)
       const isAuthBad = provider.status.state === 'auth_error'
       const isDown = isUnreachable || isAuthBad
@@ -1263,7 +1288,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
       const balance = formatProviderBalance(provider.balance, t('providers.balanceUnlimited'))
       const providerSource: RowSource = {
         key: provider.id,
-        title: provider.name,
+        title: providerLabel,
         detail: isUnreachable
           ? t('providers.notRunning')
           : isAuthBad
@@ -1296,15 +1321,19 @@ export const AgentModelPicker = memo(function AgentModelPicker({
           })
         }
       }
+      const multiNamespace = hasMultipleModelNamespaces(candidateModels.map((m) => m.id))
+      const orderedModels = multiNamespace
+        ? groupModelsByNamespace(candidateModels)
+        : candidateModels
 
       const host = hostOfEndpoints(provider.endpoints)
       const downCaption = isUnreachable
-        ? t('providers.downCaptionLocal', { name: provider.name, host })
+        ? t('providers.downCaptionLocal', { name: providerLabel, host })
         : isAuthBad
-          ? t('providers.authErrorCaption', { name: provider.name })
+          ? t('providers.authErrorCaption', { name: providerLabel })
           : null
 
-      for (const entry of candidateModels) {
+      for (const entry of orderedModels) {
         const switchMode = classifyProviderSwitch({
           harnessId: shownHarnessId,
           hasTurns: turnsApply,
@@ -1319,11 +1348,12 @@ export const AgentModelPicker = memo(function AgentModelPicker({
         })
         const isRouterAuto = provider.isLocal && entry.id.toLowerCase() === 'auto'
         const displayName = resolveProviderModelName(entry.id, entry.name, shownLists.all)
+        const namespace = multiNamespace ? providerModelNamespace(entry.id) : ''
         const rating = isRouterAuto ? null : modelRating({ value: entry.id, name: displayName })
         const ctx = entry.contextWindow ? formatContextTokens(entry.contextWindow) : null
         const desc = isRouterAuto
-          ? t('providers.routerModelDesc', { name: provider.name })
-          : [provider.name, displayName !== entry.id ? entry.id : '', ctx]
+          ? t('providers.routerModelDesc', { name: providerLabel })
+          : [providerLabel, displayName !== entry.id ? entry.id : '', ctx]
               .filter(Boolean)
               .join(' · ') || undefined
         const priceInfo = entry.price
@@ -1332,7 +1362,14 @@ export const AgentModelPicker = memo(function AgentModelPicker({
               output: formatModelPriceAmount(entry.price.output, entry.price.currency),
             })
           : null
-        const infoParts = [provider.name, ctx, priceInfo].filter(Boolean).join(' · ')
+        const infoParts = [
+          providerLabel,
+          !isRouterAuto && displayName !== entry.id ? entry.id : '',
+          ctx,
+          priceInfo,
+        ]
+          .filter(Boolean)
+          .join(' · ')
         const caption = downCaption
           ? downCaption
           : switchMode.kind === 'handoff'
@@ -1350,7 +1387,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
             <ProviderModelMark
               modelId={entry.id}
               modelName={displayName}
-              providerName={provider.name}
+              providerName={providerLabel}
               providerIcon={provider.icon}
               presetId={provider.presetId}
               isLocal={provider.isLocal}
@@ -1362,7 +1399,19 @@ export const AgentModelPicker = memo(function AgentModelPicker({
           ...(isDown ? { disabled: true } : {}),
           caption,
         })
-        sources.set(rowId, providerSource)
+        rowMetas.push({
+          id: rowId,
+          name: displayName,
+          rawModelId: entry.id,
+          sourceLabel: providerLabel,
+          namespace,
+        })
+        sources.set(
+          rowId,
+          namespace
+            ? { ...providerSource, title: `${providerLabel} · ${namespace}` }
+            : providerSource,
+        )
       }
     }
 
@@ -1418,19 +1467,37 @@ export const AgentModelPicker = memo(function AgentModelPicker({
         ...(rating ?? {}),
         hideUnratedLabel: true,
       })
+      rowMetas.push({
+        id: activeId,
+        name: activeDisplayName,
+        rawModelId: shownActiveProvider.model,
+        sourceLabel: activeName,
+        namespace: '',
+      })
     }
+
+    const disambiguation = resolveMoreModelDisambiguation(rowMetas)
+    const annotatedRows = allRows.map((row) => {
+      const meta = disambiguation.get(row.id)
+      if (!meta || (!meta.group && !meta.flySubtitle)) return row
+      return {
+        ...row,
+        ...(meta.group ? { group: meta.group } : {}),
+        ...(meta.flySubtitle ? { flySubtitle: meta.flySubtitle } : {}),
+      }
+    })
 
     // Honor the agent's pinned favorites first when set; otherwise rank by active model,
     // recent use, and healthy sources in turn so every working source is represented.
     const pinnedRows = (shownOptions?.pinned ?? [])
-      .map((id) => allRows.find((r) => r.id === id))
+      .map((id) => annotatedRows.find((r) => r.id === id))
       .filter((r): r is PickerModel => Boolean(r))
       .slice(0, MAIN_MODELS)
 
     if (pinnedRows.length > 0) {
       const direct: PickerModel[] = [...pinnedRows]
       const activeRow = activeMenuSelectionId
-        ? allRows.find((r) => r.id === activeMenuSelectionId)
+        ? annotatedRows.find((r) => r.id === activeMenuSelectionId)
         : undefined
       if (activeRow && !direct.includes(activeRow)) {
         direct.push({
@@ -1440,7 +1507,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
         })
       }
       const directSet = new Set(direct.map((r) => r.id))
-      const more = allRows.filter((r) => !directSet.has(r.id))
+      const more = annotatedRows.filter((r) => !directSet.has(r.id))
       return { direct, more, sources, hasFavorites: true }
     }
 
@@ -1448,12 +1515,12 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     const rank = (row: PickerModel | undefined) => {
       if (row && !ranked.includes(row)) ranked.push(row)
     }
-    if (activeMenuSelectionId) rank(allRows.find((r) => r.id === activeMenuSelectionId))
+    if (activeMenuSelectionId) rank(annotatedRows.find((r) => r.id === activeMenuSelectionId))
     for (const recentId of recentMenuModels) {
-      rank(allRows.find((r) => r.id === recentId && !r.disabled))
+      rank(annotatedRows.find((r) => r.id === recentId && !r.disabled))
     }
     const healthyGroups = new Map<string, PickerModel[]>()
-    for (const row of allRows) {
+    for (const row of annotatedRows) {
       if (row.disabled) continue
       const key = sources.get(row.id)?.key ?? ''
       healthyGroups.set(key, [...(healthyGroups.get(key) ?? []), row])
@@ -1462,12 +1529,12 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     for (let round = 0; round < longest; round++) {
       for (const list of healthyGroups.values()) rank(list[round])
     }
-    allRows.forEach(rank)
+    annotatedRows.forEach(rank)
 
     const direct = ranked.slice(0, MAIN_MODELS)
     const more = ranked.slice(MAIN_MODELS)
     // Shown in source order (official first, then each provider) whatever the card fills with.
-    return { direct, more, sources, order: allRows.map((r) => r.id), hasFavorites: false }
+    return { direct, more, sources, order: annotatedRows.map((r) => r.id), hasFavorites: false }
   }, [
     useGroupedMenu,
     isBotMode,
@@ -1476,6 +1543,7 @@ export const AgentModelPicker = memo(function AgentModelPicker({
     shownOfficialDisabled,
     basePicker.models,
     basePicker.more,
+    basePicker.byValue,
     shownLists.all,
     viewingCurrent,
     hasTurns,
@@ -2313,7 +2381,8 @@ export const AgentModelPicker = memo(function AgentModelPicker({
           moreFilter={(m, query) => {
             const read = basePicker.byValue.get(m.id)
             if (read && matchesModel(read, query)) return true
-            const hay = `${m.group ?? ''} ${m.name} ${m.id}`.toLowerCase()
+            const hay =
+              `${m.group ?? ''} ${m.name} ${m.description ?? ''} ${m.flySubtitle ?? ''} ${m.id}`.toLowerCase()
             return query
               .toLowerCase()
               .split(/\s+/)

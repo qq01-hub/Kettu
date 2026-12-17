@@ -13250,10 +13250,17 @@ button.kettu-ctx__part-row:focus-visible {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.kettu-model-picker .ui-mdpc__fly-row .ui-mdpc__fly-sub {
+  font-size: calc(11px * var(--type-scale-caption));
+}
 .kettu-model-picker .ui-mdpc__fly-group {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   min-width: 0;
   overflow: hidden;
   padding: 8px 8px 2px;
+  background: var(--ui-mdpc-card);
   font-size: calc(10px * var(--type-scale-caption));
   font-weight: var(--weight-medium);
   line-height: 16px;
@@ -13263,7 +13270,12 @@ button.kettu-ctx__part-row:focus-visible {
   text-overflow: ellipsis;
   color: var(--ui-mdpc-muted);
 }
-.kettu-model-picker .ui-mdpc__fly-group:first-child {
+.kettu-model-picker .ui-mdpc__fly-group > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kettu-model-picker .ui-mdpc__fly-group:first-of-type {
   padding-top: 2px;
 }
 /* The agent menu's Default tag after a model's name. */

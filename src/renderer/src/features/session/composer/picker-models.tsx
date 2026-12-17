@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
 import type { AgentId } from '@shared/thread'
+import { resolveMoreModelDisambiguation } from '@shared/provider-model-display'
 import type { PickerModel } from '@renderer/components/affect/model-picker'
 import {
   MAIN_MODELS,
@@ -55,14 +56,27 @@ export function pickerModels(
   }
   const { models: shown, extra } = visibleMainModels(lists, cap)
   const left = lists.all.filter((read) => !shown.includes(read))
+  const disambiguation = resolveMoreModelDisambiguation(
+    lists.all.map((read) => ({
+      id: read.value,
+      name: read.name,
+      rawModelId: read.choice.modelId ?? read.value,
+      sourceLabel: read.provider,
+      namespace: '',
+    })),
+  )
   return {
     models: shown.map((read) =>
       read === extra ? { ...row(read), tag: t('controls.currentTag'), separated: true } : row(read),
     ),
-    more: moreInOrder(left).map((read): PickerModel => ({
-      ...row(read),
-      ...(lists.several && read.provider ? { group: read.provider } : {}),
-    })),
+    more: moreInOrder(left).map((read): PickerModel => {
+      const meta = disambiguation.get(read.value)
+      return {
+        ...row(read),
+        ...(lists.several && read.provider ? { group: read.provider } : {}),
+        ...(meta?.flySubtitle ? { flySubtitle: meta.flySubtitle } : {}),
+      }
+    }),
     byValue: new Map(lists.all.map((read) => [read.value, read])),
   }
 }
